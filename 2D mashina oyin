@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Turbo Yo‘l — Mashina O‘yini</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --accent: #38bdf8;
+      --danger: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #1e293b, var(--bg));
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      user-select: none;
+    }
+
+    .game-wrapper {
+      width: 100%;
+      max-width: 440px;
+      background: rgba(17, 24, 39, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      gap: 10px;
+    }
+
+    h1 {
+      font-size: 1.35rem;
+    }
+
+    .hud {
+      display: flex;
+      gap: 12px;
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+
+    .hud span {
+      background: var(--bg);
+      padding: 6px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      color: var(--accent);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 360 / 540;
+      background: #1f2937;
+      border-radius: 14px;
+      border: 2px solid rgba(148, 163, 184, 0.2);
+    }
+
+    .controls {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .ctrl-btn {
+      padding: 12px;
+      border: none;
+      border-radius: 12px;
+      background: #1e293b;
+      color: var(--text);
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      transition: transform 0.08s ease, background-color 0.15s ease;
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.96);
+      background: #334155;
+    }
+
+    .restart-btn {
+      grid-column: span 3;
+      background: var(--accent);
+      color: #082f49;
+      margin-top: 2px;
+    }
+
+    .hint {
+      margin-top: 10px;
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="game-wrapper">
+    <div class="header">
+      <h1>Turbo Yo‘l</h1>
+      <div class="hud">
+        <span id="scoreEl">Ball: 0</span>
+        <span id="bestEl">Rekord: 0</span>
+      </div>
+    </div>
+
+    <canvas id="gameCanvas" width="360" height="540"></canvas>
+
+    <div class="controls">
+      <button class="ctrl-btn" id="leftBtn" type="button">← Chap</button>
+      <button class="ctrl-btn" id="boostBtn" type="button">⚡ Gaz</button>
+      <button class="ctrl-btn" id="rightBtn" type="button">O‘ng →</button>
+      <button class="ctrl-btn restart-btn" id="restartBtn" type="button">Qayta boshlash</button>
+    </div>
+
+    <p class="hint">Klaviatura: ← / → (yoki A / D) — burilish, ↑ / W — tezlik</p>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const scoreEl = document.getElementById("scoreEl");
+    const bestEl = document.getElementById("bestEl");
+    const leftBtn = document.getElementById("leftBtn");
+    const rightBtn = document.getElementById("rightBtn");
+    const boostBtn = document.getElementById("boostBtn");
+    const restartBtn = document.getElementById("restartBtn");
+
+    const LANES = 3;
+    const roadPadding = 36;
+    const roadWidth = canvas.width - roadPadding * 2;
+    const laneWidth = roadWidth / LANES;
+
+    const player = {
+      width: 44,
+      height: 76,
+      lane: 1,
+      x: 0,
+      y: canvas.height - 105,
+      speedX: 7.5
+    };
+
+    let obstacles = [];
+    let roadLines = [];
+    let score = 0;
+    let bestScore = Number(localStorage.getItem("turbo_yol_best") || 0);
+    let baseSpeed = 4.2;
+    let gameOver = false;
+    let spawnTimer = 0;
+
+    const keys = {
+      left: false,
+      right: false,
+      boost: false
+    };
+
+    bestEl.textContent = `Rekord: ${bestScore}`;
+
+    function getLaneCenterX(laneIndex) {
+      return roadPadding + laneIndex * laneWidth + laneWidth / 2 - player.width / 2;
+    }
+
+    function initRoadLines() {
+      roadLines = [];
+      for (let y = -40; y < canvas.height + 40; y += 60) {
+        roadLines.push(y);
+      }
+    }
+
+    function resetGame() {
+      player.lane = 1;
+      player.x = getLaneCenterX(player.lane);
+      player.y = canvas.height - 105;
+      obstacles = [];
+      score = 0;
+      baseSpeed = 4.2;
+      gameOver = false;
+      spawnTimer = 0;
+      initRoadLines();
+      scoreEl.textContent = "Ball: 0";
+    }
+
+    function spawnObstacle() {
+      const lane = Math.floor(Math.random() * LANES);
+      const colors = ["#ef4444", "#f59e0b", "#a855f7", "#10b981"];
+      const color = colors[Math.floor(Math.random() * colors.length)];
+
+      obstacles.push({
+        lane,
+        x: roadPadding + lane * laneWidth + (laneWidth - 44) / 2,
+        y: -85,
+        width: 44,
+        height: 76,
+        color,
+        passed: false
+      });
+    }
+
+    function drawCar(x, y, width, height, bodyColor, isPlayer = false) {
+      ctx.save();
+
+      // G'ildiraklar
+      ctx.fillStyle = "#090d16";
+      const wheelW = 7;
+      const wheelH = 16;
+      ctx.fillRect(x - 3, y + 10, wheelW, wheelH);
+      ctx.fillRect(x + width - 4, y + 10, wheelW, wheelH);
+      ctx.fillRect(x - 3, y + height - 26, wheelW, wheelH);
+      ctx.fillRect(x + width - 4, y + height - 26, wheelW, wheelH);
+
+      // Kuzov
+      ctx.fillStyle = bodyColor;
+      ctx.beginPath();
+      ctx.roundRect(x, y, width, height, 10);
+      ctx.fill();
+
+      // Oyna / kabina
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.roundRect(x + 7, y + 16, width - 14, 24, 5);
+      ctx.fill();
+
+      // Faralar
+      ctx.fillStyle = isPlayer ? "#fef08a" : "#fca5a5";
+      ctx.fillRect(x + 6, y + 2, 8, 4);
+      ctx.fillRect(x + width - 14, y + 2, 8, 4);
+
+      ctx.restore();
+    }
+
+    function drawRoad(currentSpeed) {
+      // Atrof maydoni (maysazor/yon tomon)
+      ctx.fillStyle = "#14532d";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Asfalt
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(roadPadding, 0, roadWidth, canvas.height);
+
+      // Chekka chiziqlar
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillRect(roadPadding, 0, 4, canvas.height);
+      ctx.fillRect(roadPadding + roadWidth - 4, 0, 4, canvas.height);
+
+      // Bo'lak chiziqlari
+      ctx.fillStyle = "rgba(248, 250, 252, 0.55)";
+      for (let i = 0; i < roadLines.length; i++) {
+        roadLines[i] += currentSpeed;
+        if (roadLines[i] > canvas.height) {
+          roadLines[i] = -40;
+        }
+
+        for (let lane = 1; lane < LANES; lane++) {
+          const lineX = roadPadding + lane * laneWidth - 2;
+          ctx.fillRect(lineX, roadLines[i], 4, 28);
+        }
+      }
+    }
+
+    function isColliding(a, b) {
+      const padX = 5;
+      const padY = 5;
+      return (
+        a.x + padX < b.x + b.width - padX &&
+        a.x + a.width - padX > b.x + padX &&
+        a.y + padY < b.y + b.height - padY &&
+        a.y + a.height - padY > b.y + padY
+      );
+    }
+
+    function update() {
+      const speedMultiplier = keys.boost ? 1.55 : 1;
+      const currentSpeed = (baseSpeed + Math.min(score * 0.08, 6)) * speedMultiplier;
+
+      drawRoad(currentSpeed);
+
+      if (!gameOver) {
+        // Boshqaruv
+        if (keys.left) player.x -= player.speedX;
+        if (keys.right) player.x += player.speedX;
+
+        const minX = roadPadding + 6;
+        const maxX = roadPadding + roadWidth - player.width - 6;
+        if (player.x < minX) player.x = minX;
+        if (player.x > maxX) player.x = maxX;
+
+        // To'siq mashinalar yaratish
+        spawnTimer += currentSpeed;
+        const spawnGap = Math.max(125, 225 - score * 2);
+        if (spawnTimer >= spawnGap) {
+          spawnObstacle();
+          spawnTimer = 0;
+        }
+
+        // To'siqlarni harakatlantirish va tekshirish
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+          const obs = obstacles[i];
+          obs.y += currentSpeed * 0.92;
+
+          if (isColliding(player, obs)) {
+            gameOver = true;
+            if (score > bestScore) {
+              bestScore = score;
+              localStorage.setItem("turbo_yol_best", String(bestScore));
+              bestEl.textContent = `Rekord: ${bestScore}`;
+            }
+          }
+
+          if (!obs.passed && obs.y > player.y + player.height) {
+            obs.passed = true;
+            score += 1;
+            scoreEl.textContent = `Ball: ${score}`;
+          }
+
+          if (obs.y > canvas.height + 90) {
+            obstacles.splice(i, 1);
+          }
+        }
+      }
+
+      // Mashinalarni chizish
+      for (const obs of obstacles) {
+        drawCar(obs.x, obs.y, obs.width, obs.height, obs.color, false);
+      }
+
+      drawCar(player.x, player.y, player.width, player.height, "#38bdf8", true);
+
+      // O'yin tugaganda oyna
+      if (gameOver) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.textAlign = "center";
+        ctx.font = "bold 28px system-ui, sans-serif";
+        ctx.fillText("To‘qnashuv!", canvas.width / 2, canvas.height / 2 - 24);
+
+        ctx.font = "600 18px system-ui, sans-serif";
+        ctx.fillStyle = "#38bdf8";
+        ctx.fillText(`Yakuni ball: ${score}`, canvas.width / 2, canvas.height / 2 + 12);
+
+        ctx.font = "14px system-ui, sans-serif";
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillText("Qayta boshlash tugmasini bosing", canvas.width / 2, canvas.height / 2 + 42);
+      }
+
+      requestAnimationFrame(update);
+    }
+
+    // Klaviatura boshqaruvi
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = true;
+      if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = true;
+      if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") keys.boost = true;
+    });
+
+    window.addEventListener("keyup", (e) => {
+      if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = false;
+      if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = false;
+      if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") keys.boost = false;
+    });
+
+    // Ekrandagi tugmalar (sichqoncha va sensor ekran uchun)
+    function bindHoldButton(btn, keyName) {
+      const start = (e) => {
+        e.preventDefault();
+        keys[keyName] = true;
+      };
+      const end = () => {
+        keys[keyName] = false;
+      };
+      btn.addEventListener("mousedown", start);
+      btn.addEventListener("touchstart", start, { passive: false });
+      window.addEventListener("mouseup", end);
+      btn.addEventListener("touchend", end);
+      btn.addEventListener("touchcancel", end);
+    }
+
+    bindHoldButton(leftBtn, "left");
+    bindHoldButton(rightBtn, "right");
+    bindHoldButton(boostBtn, "boost");
+    restartBtn.addEventListener("click", resetGame);
+
+    resetGame();
+    update();
+  </script>
+</body>
+</html>
